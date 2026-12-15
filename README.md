@@ -63,12 +63,14 @@ CVD; JCDC for adversary use of AI; CISA Central for active intrusions.
 | `examples/stix_example_ge-2026-08914.json` | STIX 2.1 bundle example from the dossier (GE-2026-08914, Pre-CVE; heap buffer overflow in an industrial Modbus TCP parser; `libmodbus-rtu-gw` 3.1.8) |
 | `docs/WEST-DOSSIER-2026-1109.md` | Full dossier text export |
 | `docs/WEST-DOSSIER-2026-1109__GOLD_EAGLE_…_0_gt9m.odt` | Original source dossier (unmodified copy) |
+| `tests/test_pipeline.py` | End-to-end test harness — 3 cases: Pre-CVE → CVE UUIDv5 resolution + SSVC `Act` triage, mock Shodan correlation + STIX 2.1 Indicator injection, OpenVEX `not_affected` suppression |
+| `docker-compose.yml` | Containerized test harness (`docker compose run --rm test`); no live OpenCTI / Shodan / PostGIS required |
 | `requirements.txt` | Python dependencies |
 
 ## Configuration — environment variables only, no secrets in this repo
 
 ```sh
-export SHODAN_API_KEY="…"   # Shodan API key for Module C
+export SHODAN_API_KEY=<redacted>
 export POSTGIS_DSN="…"       # PostgreSQL/PostGIS DSN for Module C
 ```
 
@@ -89,23 +91,37 @@ its own configuration from the environment as usual for `pycti`.
 - Federal Clearinghouse Channel: direct large-scale AI vulnerability
   coordination to `clearinghouse@cisa.dhs.gov`.
 
-## Verification notes (extraction, Nov 9, 2026)
+## Verification notes (extraction Nov 9, 2026; remediation Dec 15, 2026)
 
 - All Python files pass `python3 -m py_compile`. The STIX example
   validates with `python3 -m json.tool`.
-- Code was extracted from the ODT with indentation preserved (the ODT
-  encodes leading spaces as `<text:s>` runs; a flat text extraction
-  drops them and would not compile). Extracted code is verbatim apart
-  from that indentation recovery — no logic was rewritten.
-- **Not runtime-tested:** `stix2`, `pycti`, `httpx`, and `asyncpg` were
-  not installed in the extraction environment, and no OpenCTI / Neo4j /
-  Shodan / PostGIS instance was available, so the modules have not been
-  executed end-to-end. Deploy on a sensor/integration instance first.
-- Module A imports `hashlib` but never uses it (as in the source).
-- Module C has no `__main__` entry point / event-loop runner — it is a
-  worker library as written in the dossier; the host connector supplies
-  the loop. `OpenCTIConnectorHelper()` is constructed at import time,
-  so importing the module requires a configured OpenCTI environment.
+- Code was originally extracted from the ODT with indentation preserved
+  (the ODT encodes leading spaces as `<text:s>` runs; a flat text
+  extraction drops them and would not compile). The Dec 15, 2026
+  remediation supersedes the extracted Modules A and C; Module B and
+  the dossier documents remain as extracted.
+- **Runtime-tested end-to-end (Dec 15, 2026):** all three cases in
+  `tests/test_pipeline.py` pass — Pre-CVE → CVE deterministic UUIDv5
+  identity resolution with CISA SSVC `Act` triage gating, mock Shodan
+  surface correlation + PostGIS enrichment feeding STIX 2.1 Indicator
+  injection into a fake OpenCTI helper, and OpenVEX `not_affected`
+  suppression (confidence 0, Shodan never queried, nothing written).
+  Run them with `python -m pytest tests/test_pipeline.py -v` or
+  `docker compose run --rm test`. The harness uses mocks/fakes, so no
+  live OpenCTI / Neo4j / Shodan / PostGIS instance was exercised;
+  live-integration testing on a sensor/integration instance is still
+  recommended before production deployment.
+- Module A no longer imports `hashlib` (unused in the source; removed
+  Dec 15, 2026). Its UUIDv5 seed canonicalization is unchanged, so
+  vulnerability ids minted before the remediation still resolve to the
+  same entity; VEX status and SSVC decision are now validated against
+  their closed vocabularies and normalized before gating.
+- Module C constructs `OpenCTIConnectorHelper()` lazily inside
+  `get_helper()` / `main()` (Dec 15, 2026), never at import time, so
+  importing the worker requires no live OpenCTI credentials. The host
+  connector still supplies the event loop / stream subscription and
+  calls `process_incoming_gold_eagle_vulnerability()` per event;
+  running the module directly validates the OpenCTI configuration.
 - Module B, stage 3, sets the vulnerability status to `"Resolved"` when
   a CVE is assigned (source wording, kept verbatim) — confirm that is
   the intended state name before running it on a production graph.
