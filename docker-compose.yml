@@ -1,0 +1,26 @@
+# End-to-end test harness for west-gold-eagle.
+#
+#   docker compose run --rm test
+#
+# Installs the runtime dependencies plus pytest and runs the three
+# end-to-end cases in tests/test_pipeline.py (Pre-CVE -> CVE UUIDv5
+# resolution + SSVC Act triage, mock Shodan correlation + STIX 2.1
+# Indicator injection, OpenVEX not_affected suppression).
+# No live OpenCTI / Shodan / PostGIS service is required: the worker is
+# imported without credentials and driven with fakes/mocks.
+services:
+  test:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      # Dummy values only: importing the worker must not need live
+      # OpenCTI credentials (helper construction is deferred to main()).
+      OPENCTI_URL: "http://opencti.invalid"
+      OPENCTI_TOKEN: "test-only-not-a-real-token"
+      SHODAN_API_KEY: ""
+      POSTGIS_DSN: ""
+    command: >
+      sh -c "pip install --no-cache-dir -r requirements.txt pytest
+      && python -m pytest tests/test_pipeline.py -v"
